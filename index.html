@@ -233,7 +233,7 @@ function painel(){
   const a = S.art.find(x => x.c === S.sel); if (!a) return fechar();
   const hist = S.movs.filter(m => m.c === a.c).slice(0, 5);
   $('ov').innerHTML = '<div class="scrim" id="scrim"></div><div class="sheet">'
-    + '<div class="sh"><h2>'+esc(a.d)+'</h2><button class="x" id="fx">×</button></div>'
+    + '<div class="sh"><h2>'+esc(a.d)+(S.ro?'':' <button class="ed" id="fnome">Editar nome</button>')+'</h2><button class="x" id="fx">×</button></div>'
     + '<div><span class="big '+est(a)+'">'+fmt(a.q)+'</span> '+esc(a.u)+'<div class="loc">'+esc(a.c)+' · '+esc(a.a)+' · '+esc(loc(a))+(a.m?' · mínimo '+fmt(a.m):'')+'</div></div>'
     + '<div class="seg">'+['Saída','Entrada','Contagem'].map(t => '<button class="'+t+(S.tipo===t?' on':'')+'" data-t="'+t+'">'+t+'</button>').join('')+'</div>'
     + '<div><label>'+(S.tipo==='Contagem'?'Quantidade contada':'Quantidade')+' ('+esc(a.u)+')</label><input class="inp" id="fq" type="number" inputmode="decimal" step="any" min="0"></div>'
@@ -246,7 +246,7 @@ function painel(){
   if (S.ro) { ['fq','fo','fn'].forEach(id => { const e = $(id); if (e) e.parentNode.remove(); }); const sg = document.querySelector('#ov .seg'); if (sg) sg.remove(); const g = $('fg'); if (g) g.outerHTML = '<div class="loc">Acesso só de consulta: não pode registar movimentos.</div>'; }
   $('scrim').onclick = fechar; $('fx').onclick = fechar;
   document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { S.tipo = b.dataset.t; S.msg = null; painel(); $('fq').focus(); });
-  if ($('fg')) $('fg').onclick = gravar; document.querySelectorAll('#ov [data-ed]').forEach(b => b.onclick = () => editarMov(+b.dataset.ed));
+  if ($('fg')) $('fg').onclick = gravar; if ($('fnome')) $('fnome').onclick = () => editarNome(a.c); document.querySelectorAll('#ov [data-ed]').forEach(b => b.onclick = () => editarMov(+b.dataset.ed));
 }
 async function gravar(){
   const a = S.art.find(x => x.c === S.sel);
@@ -260,6 +260,27 @@ async function gravar(){
   } catch(e) {
     S.busy = false; S.msg = ['err', e.message || 'Erro ao gravar']; painel(); $('fq').value = q; if ($('fo')) $('fo').value = o; $('fn').value = n;
   }
+}
+// EDITAR NOME: corrige a descrição do artigo (o código e a etiqueta QR mantêm-se).
+function editarNome(c){
+  const a = S.art.find(x => x.c === c); if (!a) return;
+  $('ov').innerHTML = '<div class="scrim" id="scrim"></div><div class="sheet"><div class="sh"><h2>Editar nome</h2><button class="x" id="fx">×</button></div>'
+    + '<div class="loc">'+esc(a.c)+' · '+esc(a.a)+' · '+esc(loc(a))+'</div>'
+    + '<div><label>Nome do artigo</label><input class="inp" id="nd" value="'+esc(a.d)+'"></div>'
+    + '<div id="nmsg"></div><button class="go Entrada" id="ng">Gravar nome</button>'
+    + '<div class="loc">O código e a etiqueta QR ficam iguais.</div></div>';
+  $('scrim').onclick = () => abrir(c); $('fx').onclick = () => abrir(c); $('nd').focus();
+  $('ng').onclick = async () => {
+    const d = $('nd').value.trim();
+    if (!d) { $('nmsg').innerHTML = '<div class="msg err">Escreva o nome do artigo.</div>'; return; }
+    if (d === a.d) { abrir(c); return; }
+    $('ng').disabled = true; $('ng').textContent = 'A gravar…';
+    try {
+      await run('editarArtigo', S.pin, a.c, d);
+      a.d = d; S.movs.forEach(m => { if (m.c === a.c) m.d = d; });
+      abrir(c); render(); toast('Nome alterado');
+    } catch(e) { $('ng').disabled = false; $('ng').textContent = 'Gravar nome'; $('nmsg').innerHTML = '<div class="msg err">'+esc(e.message||'Erro ao gravar')+'</div>'; }
+  };
 }
 function novo(){
   $('ov').innerHTML = '<div class="scrim" id="scrim"></div><div class="sheet"><div class="sh"><h2>Novo artigo</h2><button class="x" id="fx">×</button></div>'
