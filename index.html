@@ -80,6 +80,7 @@ label{font-size:13px;font-weight:600;color:var(--muted);display:block;margin-bot
 .login h1{margin:0;font-size:22px;color:var(--brand)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:80px;background:var(--fg);color:#fff;padding:10px 16px;border-radius:10px;z-index:20;font-weight:600}
 [hidden]{display:none!important}
+.ed{margin-top:4px;padding:3px 10px;border:1px solid #5E9732;background:#fff;color:#39433A;border-radius:6px;font-size:12px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -159,6 +160,7 @@ function render(){
   document.querySelectorAll('[data-arm]').forEach(b => b.onclick = () => { S.arm = b.dataset.arm; S.lim = 150; render(); });
   document.querySelectorAll('[data-so]').forEach(b => b.onclick = () => { S.so = S.so === b.dataset.so ? '' : b.dataset.so; S.lim = 150; render(); });
   document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => abrir(b.dataset.c));
+  document.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editarMov(+b.dataset.ed));
   const m = $('mais'); if (m) m.onclick = () => { S.lim += 150; render(); };
 }
 function vStock(){
@@ -188,8 +190,41 @@ function vMov(){
   return '<div class="grp">' + l.map(m => {
     const d = new Date(m.t), sg = m.tp==='Saída' ? '−' : m.tp==='Entrada' ? '+' : '=';
     return '<div class="mv"><div>'+esc(m.d)+'<div class="m">'+d.toLocaleDateString('pt-PT')+' '+d.toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})+' · '+esc(m.u)+(m.o?' · obra '+esc(m.o):'')+(m.nt?' · '+esc(m.nt):'')+'</div></div>'
-      + '<div style="text-align:right"><span class="pill '+esc(m.tp)+'">'+esc(m.tp)+'</span><div class="qt">'+sg+fmt(m.q)+'</div><div class="m">'+fmt(m.an)+' → '+fmt(m.dp)+'</div></div></div>';
+      + '<div style="text-align:right"><span class="pill '+esc(m.tp)+'">'+esc(m.tp)+'</span><div class="qt">'+sg+fmt(m.q)+'</div><div class="m">'+fmt(m.an)+' → '+fmt(m.dp)+'</div>'+(S.ro?'':'<button class="ed" data-ed="'+S.movs.indexOf(m)+'">Editar</button>')+'</div></div>';
   }).join('') + '</div>';
+}
+// EDITAR: corrige a quantidade de um movimento já gravado, lançando um movimento de correção (o original fica no histórico).
+function editarMov(i){
+  const m = S.movs[i]; if (!m) return; const a = S.art.find(x => x.c === m.c); if (!a) { toast('Artigo '+m.c+' não encontrado'); return; }
+  const dt = new Date(m.t).toLocaleDateString('pt-PT');
+  $('ov').innerHTML = '<div class="scrim" id="scrim"></div><div class="sheet"><div class="sh"><h2>Editar movimento</h2><button class="x" id="fx">×</button></div>'
+    + '<div>'+esc(m.d)+'<div class="loc">'+esc(m.c)+' · '+esc(m.tp)+' de '+dt+(m.o?' · obra '+esc(m.o):'')+' · '+esc(m.u)+'</div></div>'
+    + '<div><label>Quantidade gravada</label><div><span class="big">'+fmt(m.q)+'</span> '+esc(a.u)+'</div></div>'
+    + '<div><label>Quantidade certa ('+esc(a.u)+')</label><input class="inp" id="eq" type="number" inputmode="decimal" step="any" min="0" value="'+m.q+'"></div>'
+    + '<div id="emsg"></div><button class="go Entrada" id="eg">Gravar correção</button>'
+    + '<div class="loc">O stock atual ('+fmt(a.q)+' '+esc(a.u)+') é acertado pela diferença. O movimento original fica no histórico, com a correção a seguir.</div></div>';
+  $('scrim').onclick = fechar; $('fx').onclick = fechar; $('eq').focus(); $('eq').select();
+  $('eg').onclick = async () => {
+    const nq = Number(String($('eq').value).replace(',','.'));
+    if ($('eq').value === '' || !(nq >= 0)) { $('emsg').innerHTML = '<div class="msg err">Indique a quantidade certa.</div>'; return; }
+    if (nq === Number(m.q)) { fechar(); return; }
+    let tp, q;
+    if (m.tp === 'Contagem') {
+      if (S.movs.findIndex(x => x.c === m.c) !== i) { $('emsg').innerHTML = '<div class="msg err">Esta contagem já tem movimentos a seguir. Faça uma contagem nova no artigo.</div>'; return; }
+      tp = 'Contagem'; q = nq;
+    } else {
+      const d = nq - Number(m.q);
+      tp = (m.tp === 'Saída') === (d > 0) ? 'Saída' : 'Entrada'; q = Math.abs(d);
+    }
+    const nota = 'Correção: '+m.tp.toLowerCase()+' de '+dt+' era '+fmt(m.q)+', passa a '+fmt(nq);
+    $('eg').disabled = true; $('eg').textContent = 'A gravar…';
+    try {
+      const r = await run('registar', S.pin, a.c, tp, q, m.o || '', nota);
+      a.q = r.depois;
+      S.movs.unshift({t:new Date().toISOString(), c:a.c, d:a.d, tp:tp, q:q, an:r.antes, dp:r.depois, o:m.o||'', nt:nota, u:S.nome});
+      fechar(); render(); toast('Corrigido: stock '+fmt(r.antes)+' → '+fmt(r.depois)+' '+a.u);
+    } catch(e) { $('eg').disabled = false; $('eg').textContent = 'Gravar correção'; $('emsg').innerHTML = '<div class="msg err">'+esc(e.message||'Erro ao gravar')+'</div>'; }
+  };
 }
 
 function abrir(c){ const a = S.art.find(x => x.c === c); if (!a) { toast('Artigo '+c+' não encontrado'); return; } S.sel = c; S.tipo = 'Saída'; S.msg = null; painel(); }
@@ -206,12 +241,12 @@ function painel(){
     + '<div><label>Nota (opcional)</label><input class="inp" id="fn" placeholder="guia, viatura, motivo…"></div>'
     + (S.msg ? '<div class="msg '+S.msg[0]+'">'+esc(S.msg[1])+'</div>' : '')
     + '<button class="go '+S.tipo+'" id="fg"'+(S.busy?' disabled':'')+'>'+(S.busy?'A gravar…':'Gravar '+S.tipo.toLowerCase())+'</button>'
-    + (hist.length ? '<div><label>Últimos movimentos</label>'+hist.map(m => '<div class="loc">'+new Date(m.t).toLocaleDateString('pt-PT')+' · '+esc(m.tp)+' '+fmt(m.q)+(m.o?' · '+esc(m.o):'')+' · '+esc(m.u)+'</div>').join('')+'</div>' : '')
+    + (hist.length ? '<div><label>Últimos movimentos</label>'+hist.map(m => '<div class="loc">'+new Date(m.t).toLocaleDateString('pt-PT')+' · '+esc(m.tp)+' '+fmt(m.q)+(m.o?' · '+esc(m.o):'')+' · '+esc(m.u)+(S.ro?'':' <button class="ed" data-ed="'+S.movs.indexOf(m)+'">Editar</button>')+'</div>').join('')+'</div>' : '')
     + '</div>';
   if (S.ro) { ['fq','fo','fn'].forEach(id => { const e = $(id); if (e) e.parentNode.remove(); }); const sg = document.querySelector('#ov .seg'); if (sg) sg.remove(); const g = $('fg'); if (g) g.outerHTML = '<div class="loc">Acesso só de consulta: não pode registar movimentos.</div>'; }
   $('scrim').onclick = fechar; $('fx').onclick = fechar;
   document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { S.tipo = b.dataset.t; S.msg = null; painel(); $('fq').focus(); });
-  if ($('fg')) $('fg').onclick = gravar;
+  if ($('fg')) $('fg').onclick = gravar; document.querySelectorAll('#ov [data-ed]').forEach(b => b.onclick = () => editarMov(+b.dataset.ed));
 }
 async function gravar(){
   const a = S.art.find(x => x.c === S.sel);
